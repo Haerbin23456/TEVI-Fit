@@ -1,0 +1,15 @@
+# Archived builds, third-party dependencies, local game files, and reports
+/archive/
+/artifacts/
+/releases/
+*.dll
+*.exe
+*.pdb
+*.cfg
+*.zip
+*.bundle
+*.log
+*.bak
+bin/
+obj/
+.vs/
