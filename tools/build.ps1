@@ -14,6 +14,7 @@ if (!$Loader) {
     }
 }
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$wpf = Join-Path (Split-Path -Parent $compiler) WPF
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program exited $LASTEXITCODE" }
@@ -28,7 +29,24 @@ try {
     $render = @(Get-ChildItem src\Rendering -File -Filter *.cs | Sort-Object Name | ForEach-Object FullName)
     $plugin = @(Get-ChildItem src\Plugin -File -Recurse -Filter *.cs | Sort-Object FullName | ForEach-Object FullName)
     Invoke-Checked $compiler (@('/nologo','/noconfig','/nostdlib','/optimize+','/target:library','/define:GAME',"/out:$out\TEVIFit.dll") + $refs + $render + $plugin)
-    Invoke-Checked $compiler @('/nologo','/target:winexe','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll',"/out:$out\Setup.exe",'src\Installer\Setup.cs','src\Installer\Window.cs')
+    # Developer-only dependencies. Players never download these separately.
+    $deps = (New-Item -ItemType Directory -Force artifacts\deps).FullName
+    function Get-VerifiedArchive([string]$Name, [string]$Url, [string]$Hash) {
+        $file = Join-Path $deps $Name
+        if (!(Test-Path -LiteralPath $file)) {
+            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $file
+        }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $Hash) {
+            throw "Invalid archive: $file. Replace it with the original from $Url."
+        }
+        return "/resource:$file,$Name"
+    }
+    $loaderResource = Get-VerifiedArchive 'BepInEx_win_x64_5.4.23.6.zip' 'https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip' '6C57A714A892EFB4E9E1FEF63D608A3391F30EC984031C465404E4EE381A0755'
+    $sourceResource = Get-VerifiedArchive 'UnityDoorstop-4.6.0.zip' 'https://codeload.github.com/NeighTools/UnityDoorstop/zip/refs/tags/v4.6.0' '95A3D62F5CB2FC792F1DFC61E6B09F78E685E0966401E6F9E6FA58540249E0EA'
+    Invoke-Checked $compiler @('/nologo','/target:winexe',
+        $loaderResource,$sourceResource,"/resource:$out\TEVIFit.dll,TEVIFit.dll",
+        '/resource:LICENSE,LICENSE','/resource:THIRD-PARTY-NOTICES.txt,THIRD-PARTY-NOTICES.txt',
+        '/win32manifest:src\Installer\Setup.manifest','/resource:src\Installer\Window.xaml,Window.xaml','/r:System.Xaml.dll',"/r:$wpf\WindowsBase.dll","/r:$wpf\PresentationCore.dll","/r:$wpf\PresentationFramework.dll",'/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll',"/out:$out\Setup.exe",'src\Installer\Setup.cs','src\Installer\Window.cs')
     Write-Output "Built $out"
     if ($Test -or $Package) {
         $bin = (New-Item -ItemType Directory -Force artifacts\tests).FullName
@@ -57,16 +75,17 @@ try {
         New-Item -ItemType Directory -Path "$bundle\tools","$bundle\docs" | Out-Null
         Copy-Item "$out\TEVIFit.dll","$out\Setup.exe" $bundle
         Copy-Item docs\*.txt "$bundle\docs"
-        Copy-Item LICENSE $bundle
+        Copy-Item LICENSE,THIRD-PARTY-NOTICES.txt $bundle
         Copy-Item tools\build.ps1 "$bundle\tools"
         foreach($file in Get-ChildItem src,tests -Recurse -File -Filter *.cs) {
             $target=Join-Path $bundle $file.FullName.Substring($root.Length+1)
             New-Item -ItemType Directory -Force (Split-Path -Parent $target) | Out-Null
             Copy-Item -LiteralPath $file.FullName -Destination $target
         }
+        Copy-Item src\Installer\Setup.manifest,src\Installer\Window.xaml "$bundle\src\Installer"
         Compress-Archive "$bundle\*" artifacts\TEVI-Fit-dev.zip -Force
-        Compress-Archive -Path "$bundle\Setup.exe","$bundle\TEVIFit.dll","$bundle\docs","$bundle\LICENSE" -DestinationPath artifacts\TEVI-Fit-player.zip -Force
+        Copy-Item "$bundle\Setup.exe" artifacts\Setup.exe -Force
         Compress-Archive -Path "$bundle\TEVIFit.dll","$bundle\docs","$bundle\LICENSE" -DestinationPath artifacts\TEVI-Fit-plugin.zip -Force
-        Write-Output 'Packaged developer, player and plugin ZIPs'
+        Write-Output 'Packaged standalone Setup.exe, developer ZIP and plugin ZIP'
     }
 } finally { Pop-Location }

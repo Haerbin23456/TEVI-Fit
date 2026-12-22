@@ -11,7 +11,7 @@ using Fit = TeviFit;
 
 namespace TeviFitMod
 {
-    [BepInPlugin("local.tevifit.runtime", "TEVI Fit", "0.5.1")]
+    [BepInPlugin("local.tevifit.runtime", "TEVI Fit", "0.5.2")]
     [BepInProcess("TEVI.exe")]
     public sealed class Plugin : BaseUnityPlugin
     {

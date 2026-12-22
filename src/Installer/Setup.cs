@@ -4,18 +4,39 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Collections.Generic;
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")]
 partial class Setup
 {
     const string loader = "BepInEx_win_x64_5.4.23.6.zip";
     const string checksum = "6C57A714A892EFB4E9E1FEF63D608A3391F30EC984031C465404E4EE381A0755";
     const string legacy = "A76EBFFC842B953B210FE757DACDB386E5B456C01CB78989D367C762BC492E0F";
     const string stock = "BA08C9AB42A1AF79958EC597E24B2B688126DE2895CEE12300734F2617BE7A95";
-    static string here = AppDomain.CurrentDomain.BaseDirectory;
-    static string Hash(string p)
+    const string PluginFile = "TEVIFit.dll";
+    const string SourceArchive = "UnityDoorstop-4.6.0.zip";
+    static Stream Resource(string name)
     {
-        using (var h = SHA256.Create())
-        using (var s = File.OpenRead(p))
-            return BitConverter.ToString(h.ComputeHash(s)).Replace("-", "");
+        var stream = typeof(Setup).Assembly.GetManifestResourceStream(name);
+        Check(stream != null, "安装器缺少内置文件 " + name + "，请重新下载。");
+        return stream;
+    }
+    static string Digest(Stream stream)
+    {
+        using (var sha = SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+    }
+    static string Hash(string path)
+    {
+        using (var stream = File.OpenRead(path)) return Digest(stream);
+    }
+    static string ResourceHash(string name)
+    {
+        using (var stream = Resource(name)) return Digest(stream);
+    }
+    static void WritePlugin(string path)
+    {
+        using (var source = Resource(PluginFile))
+        using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+            source.CopyTo(output);
     }
     static void Check(bool ok, string msg)
     {
@@ -37,7 +58,7 @@ partial class Setup
         string tmp = path + "." + Guid.NewGuid() + ".tmp";
         try
         {
-            File.Copy(from, tmp);
+            if (from == null) WritePlugin(tmp); else File.Copy(from, tmp);
             File.Replace(tmp, path, backup);
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
@@ -46,7 +67,7 @@ partial class Setup
     // The .fit03 names are part of the on-disk migration contract.
     sealed class Installation
     {
-        readonly string root, dll, previous, plugin, source, proxy, off, marker, current;
+        readonly string root, dll, previous, plugin, proxy, off, marker, current;
         string path(string relative)
         {
             return Path.Combine(root, relative);
@@ -57,7 +78,6 @@ partial class Setup
             dll = path(@"TEVI_Data\Managed\Assembly-CSharp.dll");
             previous = dll + ".fit03.previous";
             plugin = path(@"BepInEx\plugins\TEVIFit\TEVIFit.dll");
-            source = Path.Combine(here, "TEVIFit.dll");
             proxy = path("winhttp.dll");
             off = proxy + ".fit03.disabled";
             marker = path(@"BepInEx\.tevifit03-loader");
@@ -72,7 +92,8 @@ partial class Setup
         {
             if (!File.Exists(plugin)) return "";
             string hash = Hash(plugin);
-            if (hash == Hash(source)) return "0.5.1";
+            if (hash == ResourceHash(PluginFile)) return "0.5.2";
+            if (hash == "DF1A479B382D3D3133FE79E00160CCD34E397539FF18C434712DFE36621318C4") return "0.5.1";
             if (hash == "999D90294E9AD9FC254980D1A54C39BB86081F3A6CA53752FEABD44F580D942E") return "0.5.0";
             if (hash == "BDE3A8291F82592D30145B0E5A727536F7CDCFD0E0C9DDB2E88F3C9DBEB31E47") return "0.4.0";
             if (hash == "7DBB2CA5FC261CF5B90F06B518224083A8C3A4F7A91F295B922CB70429843473") return "0.4.1";
@@ -108,9 +129,10 @@ partial class Setup
             Console.WriteLine("TEVI Fit 已停用。保留配置与备份。");
 
         }
-        void ExtractLoader(string core, List<string> added, string download)
+        void ExtractLoader(string core, List<string> added)
         {
-            using (var z = ZipFile.OpenRead(download ?? Path.Combine(here, loader)))
+            using (var stream = Resource(loader))
+            using (var z = new ZipArchive(stream, ZipArchiveMode.Read))
             {
                 foreach (var e in z.Entries)
                 {
@@ -128,9 +150,8 @@ partial class Setup
             added.Add(marker);
 
         }
-        public void Install(string download = null)
+        public void Install()
         {
-            Check(File.Exists(source), "缺少 TEVIFit.dll，请完整解压。");
             if (File.Exists(dll + ".tevifit.bak.txt"))
                 Check(current != File.ReadAllText(dll + ".tevifit.bak.txt").Trim(), "请用原安装器先卸载 0.1/0.2。");
             string version = Version();
@@ -152,14 +173,12 @@ partial class Setup
             else
             {
                 Check(!Directory.Exists(path("BepInEx")) && !File.Exists(path("doorstop_config.ini")) && !File.Exists(path(".doorstop_version")) && !File.Exists(off), "已有加载器文件，请手动核对。");
-                string zip = download ?? Path.Combine(here, loader);
-                Check(File.Exists(zip), "请将官方 " + loader + " 放在安装器旁，见说明。");
-                Check(Hash(zip) == checksum, "官方加载器校验失败。");
+                Check(ResourceHash(loader) == checksum, "内置加载器校验失败，请重新下载安装器。");
             }
 
-            Deploy(existing, resume, old, core, version, download);
+            Deploy(existing, resume, old, core, version);
         }
-        void Deploy(bool existing, bool resume, bool old, string core, string version, string download)
+        void Deploy(bool existing, bool resume, bool old, string core, string version)
         {
             var added = new List<string>();
             bool swapped = false, reactivated = false;
@@ -169,7 +188,7 @@ partial class Setup
             {
                 if (!existing && !resume)
                 {
-                    ExtractLoader(core, added, download);
+                    ExtractLoader(core, added);
                 }
                 if (old)
                 {
@@ -177,26 +196,26 @@ partial class Setup
                     Swap(dll, dll + ".native1800.original", File.Exists(previous) ? null : previous);
                     swapped = true;
                 }
-                if (version != "" && version != "0.5.1")
+                if (version != "" && version != "0.5.2")
                 {
                     Check(Version() == version, "插件已变化，请重新打开安装器。");
                     string saved = plugin + "." + version + "." + Guid.NewGuid() + ".bak";
-                    Swap(plugin, source, saved);
+                    Swap(plugin, null, saved);
                     backup = saved;
                 }
                 else if (!File.Exists(plugin))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(plugin));
-                    File.Copy(source, plugin);
+                    WritePlugin(plugin);
                     added.Add(plugin);
                 }
-                Check(Hash(plugin) == Hash(source), "插件校验失败。");
+                Check(Hash(plugin) == ResourceHash(PluginFile), "插件校验失败。");
                 if (!existing)
                 {
                     Move(off, proxy);
                     reactivated = true;
                 }
-                Console.WriteLine("TEVI Fit 0.5.1 已就绪。照常从 Steam 启动。");
+                Console.WriteLine("TEVI Fit 0.5.2 已就绪。照常从 Steam 启动。");
             }
             catch
             {
@@ -238,7 +257,7 @@ partial class Setup
         catch (Exception ex)
         {
             if (args.Length >= 2) Console.Error.WriteLine(ex.Message);
-            else System.Windows.Forms.MessageBox.Show(ex.Message, "TEVI Fit");
+            else System.Windows.MessageBox.Show(ex.Message, "TEVI Fit");
             return 1;
         }
     }

@@ -1,14 +1,14 @@
 ﻿using System;
 using System.IO;
-using System.Net;
-using System.Drawing;
-using System.Windows.Forms;
+using System.Windows.Controls;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Markup;
 using System.Collections.Generic;
 using Microsoft.Win32;
 
 partial class Setup
 {
-    const string url = "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/" + loader;
     static IEnumerable<string> Libraries(string steam)
     {
         yield return steam;
@@ -49,92 +49,89 @@ partial class Setup
 
     static void ShowSetup(string path)
     {
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new Window(path ?? Detect()));
+        var app = new Application();
+        app.Run(new Window(path ?? Detect()));
     }
 
-    sealed class Window : Form
+    sealed class Window : System.Windows.Window
     {
-        readonly TextBox folder = new TextBox();
-        readonly Label state, hint;
-        readonly Button install, disable, browse;
-        readonly Color teal = Color.FromArgb(0,105,98);
-        readonly Color ink = Color.FromArgb(26,44,53);
-        WebClient client;
+        readonly TextBox folder;
+        readonly TextBlock state, hint;
+        readonly Button install, disable, browse, close;
+        readonly Border notice;
+        readonly Grid layout;
         bool busy;
-        Label Caption(string text, int y, int h, float size, bool bold)
+        static SolidColorBrush ColorBrush(string hex)
         {
-            var label = new Label { Text = text, ForeColor = ink, Font = new Font(Font.FontFamily, size, bold ? FontStyle.Bold : FontStyle.Regular) };
-            label.SetBounds(28,y,508,h);
-            Controls.Add(label);
-            return label;
-        }
-        Button ActionButton(string title, int x, int y, int w, bool primary)
-        {
-            var b = new Button { Text = title, FlatStyle = FlatStyle.Flat, BackColor = primary ? teal : Color.White,
-                ForeColor = primary ? Color.White : ink, Cursor = Cursors.Hand };
-            b.FlatAppearance.BorderColor = primary ? teal : Color.FromArgb(184,201,205);
-            b.SetBounds(x,y,w,38);
-            b.EnabledChanged += delegate {
-                b.BackColor = b.Enabled ? (primary ? teal : Color.White) : Color.FromArgb(240,243,244);
-                b.FlatAppearance.BorderColor = b.Enabled && primary ? teal : Color.FromArgb(184,201,205);
-            };
-            Controls.Add(b);
-            return b;
+            return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
         }
         public Window(string path)
         {
-            SuspendLayout();
-            Text = "TEVI Fit   ·   0.5.1 Beta";
-            StartPosition = FormStartPosition.CenterScreen;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            ShowIcon = false;
-            Font = new Font("Microsoft YaHei UI", 10);
-            BackColor = Color.White;
-            AutoScaleDimensions = new SizeF(96,96);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(564,520);
-            Caption("TEVI Fit",20,44,21,true).ForeColor = teal;
-            Caption("原生高分辨率渲染    /    Windows · Steam    /    非官方",67,28,10,false);
-            Caption("原版 TEVI 在 100% 渲染倍率下先以 720p 渲染，再放大显示。\n因此，即使调高显示分辨率，画面也可能依然模糊。",102,44,10,false);
-            Caption("TEVI Fit 让游戏直接按所选的高分辨率渲染。\n文字和部分 UI 会明显更清晰，像素边缘也会更锐利。",151,44,10,true).ForeColor = teal;
-            Caption("部分美术贴图和视频素材只有 720p，放大后仍可能模糊。\n本插件无法补回原始素材中缺失的细节。",200,44,10,false);
-            Caption("游戏目录",249,25,10,true);
-            folder.SetBounds(30,285,396,30);
-            folder.AccessibleName = "游戏目录";
-            Controls.Add(folder);
-            browse = ActionButton("选择游戏",438,279,96,false);
-            state = Caption("",343,27,11,true);
-            hint = Caption("",377,66,10,false);
-            install = ActionButton("安装插件",30,456,172,true);
-            disable = ActionButton("停用插件",214,456,118,false);
-            var close = ActionButton("关闭",438,456,96,false);
-            close.Click += delegate { Close(); };
-            CancelButton = close;
-            browse.Click += delegate {
-                using (var dialog = new OpenFileDialog { Title = "选择游戏目录中的 TEVI.exe", Filter = "TEVI|TEVI.exe" })
-                    if (dialog.ShowDialog(this) == DialogResult.OK) folder.Text = Path.GetDirectoryName(dialog.FileName);
+            Title = "TEVI Fit   ·   0.5.2 Beta";
+            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontSize = 15;
+            Foreground = ColorBrush("#173640");
+            UseLayoutRounding = true;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            SizeToContent = SizeToContent.Height;
+            Width = 664;
+            MinWidth = 480;
+            MaxHeight = SystemParameters.WorkArea.Height;
+            using (var stream = typeof(Setup).Assembly.GetManifestResourceStream("Window.xaml"))
+                layout = (Grid)XamlReader.Load(stream);
+            Content = layout;
+            folder = (TextBox)layout.FindName("Folder");
+            state = (TextBlock)layout.FindName("State");
+            hint = (TextBlock)layout.FindName("Hint");
+            install = (Button)layout.FindName("Install");
+            disable = (Button)layout.FindName("Disable");
+            browse = (Button)layout.FindName("Browse");
+            close = (Button)layout.FindName("CloseButton");
+            notice = (Border)layout.FindName("Notice");
+            var link = (System.Windows.Documents.Hyperlink)layout.FindName("Project");
+            ((System.Windows.Documents.Hyperlink)layout.FindName("Licenses")).Click += delegate { Licenses(); };
+            link.Click += delegate {
+                const string url = "https://github.com/Haerbin23456/TEVI-Fit";
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    MessageBox.Show(this, "无法打开默认浏览器，请手动访问\n" + url, "TEVI Fit");
+                }
             };
-            folder.TextChanged += delegate { Inspect(); };
+            close.Click += delegate { Close(); };
+            browse.Click += delegate {
+                var dialog = new OpenFileDialog { Title = "选择游戏目录中的 TEVI.exe", Filter = "TEVI|TEVI.exe" };
+                if (dialog.ShowDialog(this) == true) folder.Text = Path.GetDirectoryName(dialog.FileName);
+            };
             install.Click += delegate { Execute(false); };
             disable.Click += delegate { Execute(true); };
-            FormClosing += delegate(object sender, FormClosingEventArgs e) {
-                if (busy) { e.Cancel = true; if (client != null) client.CancelAsync(); }
+            Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
+                if (busy) e.Cancel = true;
             };
             AllowDrop = true;
-            DragEnter += delegate(object sender, DragEventArgs e) {
-                if (!busy && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy;
+            PreviewDragOver += delegate(object sender, DragEventArgs e) {
+                if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+                e.Effects = busy ? DragDropEffects.None : DragDropEffects.Copy;
+                e.Handled = true;
             };
-            DragDrop += delegate(object sender, DragEventArgs e) {
-                if (!busy) folder.Text = ((string[])e.Data.GetData(DataFormats.FileDrop))[0];
+            PreviewDrop += delegate(object sender, DragEventArgs e) {
+                if (busy || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+                var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                if (files.Length > 0) folder.Text = files[0];
+                e.Handled = true;
             };
             if (File.Exists(path)) path = Path.GetDirectoryName(Path.GetFullPath(path));
             folder.Text = path;
+            folder.TextChanged += delegate { Inspect(); };
             Inspect();
-            ActiveControl = browse;
-            ResumeLayout(true);
+        }
+        void Actions(bool active, bool installed)
+        {
+            disable.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
+            disable.IsEnabled = installed;
+            install.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            close.Content = active ? "完成" : "关闭";
+            close.Style = (Style)layout.FindResource(active ? (object)"Primary" : typeof(Button));
         }
         string Root()
         {
@@ -146,78 +143,84 @@ partial class Setup
         }
         void Status(string title, string info, bool error)
         {
-            state.ForeColor = error ? Color.Sienna : teal;
+            notice.Background = ColorBrush(error ? "#FFF5E5" : "#E7F7F3");
+            state.Foreground = ColorBrush(error ? "#944511" : "#006B61");
             state.Text = title;
             hint.Text = info;
         }
-        bool Online(Installation game)
+        static string ReadText(string name)
         {
-            return game.NeedsLoader && !File.Exists(Path.Combine(here,loader));
+            using (var reader = new StreamReader(Resource(name))) return reader.ReadToEnd();
+        }
+        void Licenses()
+        {
+            var dialog = new System.Windows.Window {
+                Owner = this, Title = "TEVI Fit · 开源许可", Width = 640, Height = 480,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            var panel = new DockPanel { Margin = new Thickness(14) };
+            var save = new Button { Content = "保存 UnityDoorstop 4.6.0 源码", Padding = new Thickness(12,7,12,7),
+                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,10,0,0) };
+            save.Click += delegate {
+                var pick = new SaveFileDialog { FileName = SourceArchive, Filter = "ZIP|*.zip" };
+                if (pick.ShowDialog(dialog) != true) return;
+                try
+                {
+                    using (var input = Resource(SourceArchive))
+                    using (var output = pick.OpenFile()) input.CopyTo(output);
+                }
+                catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "保存失败"); }
+            };
+            DockPanel.SetDock(save, Dock.Bottom);
+            panel.Children.Add(save);
+            panel.Children.Add(new TextBox {
+                Text = ReadText("LICENSE") + "\n\n" + ReadText("THIRD-PARTY-NOTICES.txt"),
+                IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(10)
+            });
+            dialog.Content = panel;
+            dialog.ShowDialog();
         }
         void Inspect()
         {
-            install.Enabled = disable.Enabled = false;
-            install.Text = "安装插件";
+            Actions(false, false);
+            install.IsEnabled = disable.IsEnabled = false;
+            install.Content = "安装插件";
             try
             {
-                Check(File.Exists(Path.Combine(here,"TEVIFit.dll")), "缺少 TEVIFit.dll，请完整解压安装包后运行。");
                 var target = new Installation(Root());
                 string version = target.Version();
-                bool active = version == "0.5.1" && !target.NeedsLoader && File.Exists(Path.Combine(Root(),"winhttp.dll"));
-                disable.Enabled = version != "";
-                install.Enabled = !active;
-                install.Text = active ? "已安装" : version != "" ? "更新插件" : target.Disabled ? "重新启用" : "安装插件";
+                bool active = version == "0.5.2" && !target.NeedsLoader && File.Exists(Path.Combine(Root(),"winhttp.dll"));
+                Actions(active, version != "");
+                install.IsEnabled = !active;
+                install.Content = active ? "已安装" : version != "" ? "更新插件" : target.Disabled ? "重新启用" : "安装插件";
                 string title = version != "" ? "已安装 TEVI Fit " + version : target.Disabled ? "插件已停用" : "已找到 TEVI";
                 string info = active ? "从 Steam 启动游戏，在画面设置中选择以下选项并应用。\n无边框全屏  ·  16:9 开启  ·  分辨率自动" :
-                    Online(target) ? "安装时将从 GitHub 下载并校验 BepInEx 5。离线安装可将官方压缩包放在 Setup.exe 旁。" :
-                    target.NeedsLoader ? "将校验并安装随附的 BepInEx 5 和插件。" : "将使用本机的 BepInEx 5，保留已有设置。";
+                    target.NeedsLoader ? "安装器已内置 BepInEx 5 和 TEVI Fit，无需联网。" : "将使用本机的 BepInEx 5，保留已有设置。";
                 if (target.Migrating) info = "将备份并迁移旧 1800p 专版。" + info;
                 Status(title,info,false);
             }
             catch (Exception ex) { Status("请检查安装位置",ex.Message,true); }
         }
-        async void Execute(bool remove)
+        void Execute(bool remove)
         {
             if (busy) return;
-            if (remove && MessageBox.Show(this,"停用 TEVI Fit 并保留配置？从旧专版迁移的用户可能恢复到 1800p 专版。","停用插件",MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+            if (remove && MessageBox.Show(this,"停用 TEVI Fit 并保留配置？从旧专版迁移的用户可能恢复到 1800p 专版。","停用插件",MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
             busy = true;
-            folder.Enabled = browse.Enabled = install.Enabled = disable.Enabled = false;
-            string temp = null, error = null;
+            folder.IsEnabled = browse.IsEnabled = install.IsEnabled = disable.IsEnabled = false;
+            string error = null;
             try
             {
                 Idle();
                 var target = new Installation(Root());
                 if (remove) target.Disable();
-                else
-                {
-                    if (Online(target))
-                    {
-                        temp = Path.GetTempFileName();
-                        Status("正在下载 BepInEx 5","下载完成后会校验文件。点击关闭可取消下载。",false);
-                        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                        using (client = new WebClient())
-                        {
-                            client.DownloadProgressChanged += delegate(object sender, DownloadProgressChangedEventArgs e) {
-                                state.Text = "正在下载 BepInEx 5    " + e.ProgressPercentage + "%";
-                            };
-                            await client.DownloadFileTaskAsync(new Uri(url),temp);
-                        }
-                        client = null;
-                        Idle();
-                        target = new Installation(Root());
-                    }
-                    target.Install(temp);
-                }
+                else target.Install();
             }
-            catch (OperationCanceledException) { error = "下载已取消。"; }
-            catch (WebException) { error = "下载失败。请重试，或按使用说明下载 " + loader + " 放在安装器旁。"; }
             catch (Exception ex) { error = ex.Message; }
             finally
             {
-                client = null;
                 busy = false;
-                folder.Enabled = browse.Enabled = true;
-                if (temp != null) try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                folder.IsEnabled = browse.IsEnabled = true;
                 Inspect();
                 if (error != null) Status("操作未完成",error,true);
                 else if (remove) Status("已停用 TEVI Fit","配置和备份已保留。需要时可在这里重新启用。",false);
